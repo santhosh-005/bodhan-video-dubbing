@@ -84,6 +84,18 @@ def assemble(rows: list[dict], lang: str, video: Path, total: float, regions: li
             "speech_lufs": round(loudness, 1)}
 
 
+def keep_original(lang: str, video: Path, total: float, folder: Path) -> dict:
+    """No speech to dub: the video as it is (original sound), an empty subtitle file, and a label saying so."""
+    (folder / f"subtitles.{lang}.srt").write_text("", encoding="utf-8")
+    out = folder / f"video.{lang}.mp4"
+    _ffmpeg("-i", video, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+            "-metadata", "comment=No speech found: not dubbed", "-t", f"{total:.3f}", out)
+    duration = float(_probe(out, "format=duration"))
+    log.info("[%s] no speech to dub: kept the video as it is", lang)
+    return {"video": str(out), "duration": round(duration, 3), "duration_error": round(duration - total, 3),
+            "speech_lufs": None}
+
+
 def english_srt(units: list[dict], out: Path) -> None:
     out.write_text(_srt(units, "text", start_key="start", end_key="end"), encoding="utf-8")
 

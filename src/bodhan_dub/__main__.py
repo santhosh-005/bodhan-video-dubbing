@@ -11,15 +11,15 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from . import report, speech, transcript, translate, voices
-from .assemble import assemble, english_srt
+from . import audio, report, speech, transcript, translate, voices
+from .assemble import assemble, english_srt, keep_original
 from .bodhan import Bodhan
 from .llm import LLM
 
 log = logging.getLogger("bodhan_dub")
 
-# Indic-Speak's production-tier Indian languages (English is the source).
-LANGS = ["hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa", "as", "ur"]
+# Indic-Speak's production-tier languages: twelve Indian languages, plus English (re-voiced, not translated).
+LANGS = ["hi", "bn", "mr", "te", "ta", "gu", "kn", "ml", "or", "pa", "as", "ur", "en"]
 
 
 def main() -> int:
@@ -32,6 +32,8 @@ def main() -> int:
     parser.add_argument("--code-mixed", action="store_true", help="keep common English words, e.g. Hinglish for tech talks")
     parser.add_argument("--separate", choices=["auto", "on", "off"], default="auto",
                         help="separate voice from music with Demucs to keep the music (auto: only if there is background audio)")
+    parser.add_argument("--max-minutes", type=float, default=15.5,
+                        help="refuse longer videos before any paid call (inputs are 1-15 minutes; the slack covers rounding)")
     args = parser.parse_args()
 
     langs = [code.strip() for code in args.langs.split(",") if code.strip()]
@@ -57,6 +59,10 @@ def main() -> int:
     llm = LLM(cache_dir=args.out / ".cache")
     children = {}
     try:
+        seconds = audio.duration(args.input)
+        if seconds > args.max_minutes * 60:
+            raise ValueError(f"the video is {seconds / 60:.1f} minutes long; the limit is {args.max_minutes:g} "
+                             "(raise it with --max-minutes)")
         t = time.monotonic()
         heard = transcript.transcribe(args.input, args.out, bodhan, args.separate)
         run["latency_s"]["transcribe"] = round(time.monotonic() - t, 1)
@@ -73,7 +79,7 @@ def main() -> int:
             return _dub_language(lang, units, glossary, genders, heard, args, overrides, child, llm)
 
         with ThreadPoolExecutor(len(langs)) as pool:  # languages in parallel; rate limits are shared
-            run["languages"] = dict(zip(langs, pool.map(dub, langs)))
+            run["languages"] = dict(zip(langs, pool.map(dub, langs), strict=True))
     except Exception as e:  # still write the report, with whatever was finished
         log.exception("run failed")
         run["error"] = f"{type(e).__name__}: {e}"
@@ -82,6 +88,7 @@ def main() -> int:
         run["latency_s"]["total"] = round(time.monotonic() - started, 1)
         run["status"] = {lang: run["languages"].get(lang, {}).get("status", "failed: the run stopped before it") for lang in langs}
         run["calls"] = {k: sum(b.calls.get(k, 0) for b in everyone) for k in bodhan.calls} | {"llm": llm.calls}
+        run["llm"] = llm.summary()  # available=false: the run used its fallbacks (see run.jsonl for why)
         run["cost_inr"] = {k: round(sum(b.cost[k] for b in everyone), 4) for k in bodhan.cost}
         run["cost_inr"]["total"] = round(sum(run["cost_inr"].values()), 4)
         if run.get("input_duration_s"):
@@ -90,6 +97,14 @@ def main() -> int:
                 "cost_inr": round(run["cost_inr"]["total"] / minutes / len(langs), 3),
                 "runtime_s": round(run["latency_s"]["total"] / minutes / len(langs), 1),
             }
+            # The brief's target, 30 minutes for 5 minutes of video in 3 languages, scaled to this run.
+            budget = 30 * 60 * (minutes / 5) * (len(langs) / 3)
+            run["targets"] = {"runtime": {
+                "target": "a 5-minute video in 3 languages in under 30 minutes (scaled to this run)",
+                "budget_s": round(budget, 1), "total_s": run["latency_s"]["total"],
+                "met": run["latency_s"]["total"] <= budget,
+                "note": "a rerun that hits the cache is faster than a cold run",
+            }}
         (args.out / "report.json").write_text(json.dumps(run, indent=2, ensure_ascii=False))
     log.info("done in %.0fs: %s", run["latency_s"]["total"], run["status"])
     return 0 if all(status == "ok" for status in run["status"].values()) else 1
@@ -102,6 +117,11 @@ def _dub_language(lang, units, glossary, genders, heard, args, overrides, bodhan
     timings, rows = {}, []
     script = "codemix" if args.code_mixed else "native"
     try:
+        if not units:  # no speech anywhere: nothing to dub, and silence must stay silence
+            output = keep_original(lang, args.input, heard.total, folder)
+            (folder / f"segments.{lang}.json").write_text("[]")
+            return {"status": "ok", "note": "no speech found; the video is kept as it is", "outputs": output,
+                    **report.language_summary([], output, timings, bodhan)}
         t = time.monotonic()
         rows = translate.translate(units, glossary, lang, bodhan, script)
         timings["translate"] = round(time.monotonic() - t, 1)

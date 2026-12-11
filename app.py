@@ -27,7 +27,7 @@ from bodhan_dub.bodhan import LANGUAGE_NAMES  # noqa: E402
 
 st.set_page_config(page_title="Video dubbing · Bodhan AI Cookbook", page_icon=":material/translate:", layout="wide")
 st.html("""<style>
-.block-container {max-width: 1100px; padding-top: 2.2rem}
+.block-container {max-width: 1100px; padding-top: 4rem}  /* clears the toolbar Community Cloud draws on top */
 .eyebrow {font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #c94400}
 .lede {color: #52525b; font-size: 1.02rem; max-width: 720px; margin: -.3rem 0 .6rem}
 .step {display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 1.1rem 0 .2rem}
@@ -70,8 +70,10 @@ def keys_from_sidebar() -> dict:
         with st.expander("A separate key per model"):
             for model in ("transcribe", "translate", "speak"):
                 env[f"BODHAN_{model.upper()}_KEY"] = st.text_input(f"Indic-{model.title()} key", type="password")
-        st.subheader("LLM")
-        st.caption("Any OpenAI-compatible endpoint. It only plans and checks English; it never writes Indian-language text.")
+        st.subheader("LLM (optional)")
+        st.caption("Any OpenAI-compatible endpoint. It only plans and checks English; it never writes Indian-language "
+                   "text. Without it, the run still finishes: it uses the raw transcript sentences and speeds up "
+                   "long lines instead of shortening them.")
         env["LLM_BASE_URL"] = st.text_input("Base URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
         env["LLM_MODEL"] = st.text_input("Model", "gemini-3.5-flash-lite")
         env["LLM_API_KEY"] = st.text_input("LLM API key", type="password")
@@ -79,9 +81,8 @@ def keys_from_sidebar() -> dict:
 
 
 def missing_keys(env: dict) -> list[str]:
-    missing = [] if env["LLM_API_KEY"] and env["LLM_MODEL"] else ["LLM API key and model"]
     per_model = all(env[f"BODHAN_{m}_KEY"] for m in ("TRANSCRIBE", "TRANSLATE", "SPEAK"))
-    return missing + ([] if env["BODHAN_API_KEY"] or per_model else ["Bodhan API key"])
+    return [] if env["BODHAN_API_KEY"] or per_model else ["Bodhan API key"]
 
 
 def start_run(video, langs: list[str], env: dict, voice: str, music: str, keep: str, code_mixed: bool) -> dict:
@@ -110,7 +111,8 @@ def start_run(video, langs: list[str], env: dict, voice: str, music: str, keep: 
 
 def progress(log: Path, langs: list[str]) -> tuple[float, str]:
     """Read run.jsonl: how far along the run is, and what it is doing."""
-    units, done, label, frac = 0, dict.fromkeys(langs, 0), "Reading the video", 0.03
+    units, label, frac = 0, "Reading the video", 0.03
+    done = {lang: set() for lang in langs}  # units with speech so far; a unit logs more than once
     for line in log.read_text().splitlines() if log.exists() else []:
         try:
             event = json.loads(line)
@@ -124,10 +126,10 @@ def progress(log: Path, langs: list[str]) -> tuple[float, str]:
         elif msg.startswith("planned"):
             units, label, frac = int(msg.split()[1]), "Translating", 0.15
         elif event.get("stage") == "speech" and "unit" in event and event.get("lang") in done:
-            done[event["lang"]] += 1
+            done[event["lang"]].add(event["unit"])
     if units and any(done.values()):
-        frac = 0.15 + 0.8 * sum(done.values()) / (units * len(langs))
-        label = "Speaking and checking  ·  " + "   ".join(f"{LANGUAGE_NAMES[l]} {done[l]}/{units}" for l in langs)
+        frac = 0.15 + 0.8 * sum(map(len, done.values())) / (units * len(langs))
+        label = "Speaking and checking  ·  " + "   ".join(f"{LANGUAGE_NAMES[code]} {len(done[code])}/{units}" for code in langs)
     return min(frac, 0.97), label
 
 
@@ -147,8 +149,11 @@ def show_results(run: dict) -> None:
       <div class="card"><span>Bodhan cost</span><div>₹{report["cost_inr"]["total"]:.2f}</div></div></div>""")
     if report.get("error"):
         st.error(report["error"])
+    if not report.get("llm", {}).get("available", True):
+        st.warning(f"Dubbed without the LLM ({report['llm']['down_reason']}). Sentences follow the raw transcript "
+                   "and long lines were sped up rather than shortened.")
 
-    for tab, lang in zip(st.tabs([LANGUAGE_NAMES[l] for l in report["langs"]]), report["langs"]):
+    for tab, lang in zip(st.tabs([LANGUAGE_NAMES[code] for code in report["langs"]]), report["langs"], strict=True):
         with tab:
             result, folder = report["languages"].get(lang, {}), out / lang
             if result.get("status") != "ok":

@@ -15,6 +15,7 @@ VOICES = {
     "hi": ("Kavya", "Amit"), "bn": ("Ishita", "Sourav"), "mr": ("Anagha", "Chinmay"), "te": ("Sravani", "Vamsi"),
     "ta": ("Anitha", "Arun"), "gu": ("Dhara", "Parth"), "kn": ("Deepika", "Adarsh"), "ml": ("Lakshmi", "Kiran"),
     "or": ("Itishree", "Akash"), "pa": ("Kaur", "Manpreet"), "as": ("Prastuti", "Ankur"), "ur": ("Saba", "Zaid"),
+    "en": ("Kavya", "Amit"),  # every voice speaks English; these are the Hindi pair
 }
 # Every voice in the library; any voice can read any language.
 ALL_VOICES = {

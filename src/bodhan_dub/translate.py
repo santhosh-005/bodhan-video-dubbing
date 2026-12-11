@@ -44,7 +44,7 @@ def translate(units: list[dict], glossary: list[dict], lang: str, bodhan: Bodhan
     texts = _translate_lines([p for p, _ in protected], lang, bodhan, script)
 
     rows = []
-    for unit, (_, slots), text in zip(units, protected, texts):
+    for unit, (_, slots), text in zip(units, protected, texts, strict=True):
         restored = restore(text, slots)
         if restored is None:
             log.info("[%s] unit %d: placeholders lost, translating without them", lang, unit["id"], extra={"lang": lang, "unit": unit["id"]})
@@ -110,6 +110,8 @@ def _find(term: str, text: str) -> bool:
 
 
 def _translate_lines(lines: list[str], lang: str, bodhan: Bodhan, script: str) -> list[str]:
+    if lang == "en" or not lines:  # English is re-voiced as it is; nothing to send for no lines
+        return list(lines)
     try:
         reply = bodhan.translate("\n".join(lines), lang, script)
         got = [line.strip() for line in reply.split("\n") if line.strip()]

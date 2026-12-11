@@ -46,23 +46,27 @@ def chunks(text: str, max_chars: int) -> list[str]:
     return out or [text]
 
 
-def compare(reference: str, heard: str) -> dict:
+def compare(reference: str, heard: str, latin: bool = False) -> dict:
     """Compare the text sent to TTS with what Indic-Transcribe heard.
 
     Only native letters and vowel signs are compared: the speech says "180" and "AOC" as words,
-    which would otherwise count as errors. Returns:
+    which would otherwise count as errors. For English (latin=True), Latin letters, case-folded.
+    Returns:
       cer     - standard character error rate (reported)
       missing - share of the text not heard; extra heard characters are free (catches omissions)
       extra   - heard length over expected length, allowing for spoken numbers and labels (catches repeats)
     """
     def norm(t: str) -> str:
         t = unicodedata.normalize("NFC", t)
+        if latin:
+            return "".join(c for c in t.lower() if c.isascii() and c.isalpha())
         return "".join(c for c in t if unicodedata.category(c)[0] in "LM" and not c.isascii())
 
     a, b = norm(reference), norm(heard)
     if not a:
         return {"cer": 0.0, "missing": 0.0, "extra": 1.0}
-    expected = len(a) + 2 * len(re.findall(r"[A-Za-z]", reference)) + 5 * len(re.findall(r"\d", reference))
+    labels = 0 if latin else 2 * len(re.findall(r"[A-Za-z]", reference))  # Latin labels are spoken as words
+    expected = len(a) + labels + 5 * len(re.findall(r"\d", reference))
     return {
         "cer": round(_edits(a, b, insert_cost=1) / len(a), 3),
         "missing": round(_edits(a, b, insert_cost=0) / len(a), 3),

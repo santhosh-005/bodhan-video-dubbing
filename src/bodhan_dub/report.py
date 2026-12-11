@@ -43,7 +43,7 @@ def language_summary(rows: list[dict], output: dict, timings: dict, bodhan) -> d
         "total_length": {"target": f"within ±{LENGTH_S} s of the input", "error_s": length_err,
                          "met": length_err is not None and abs(length_err) <= LENGTH_S},
         "loudness": {"target": f"{TARGET_LUFS} LUFS ±{LUFS_TOL}", "speech_lufs": lufs,
-                     "met": lufs is not None and abs(lufs - TARGET_LUFS) <= LUFS_TOL},
+                     "met": not dubbed or (lufs is not None and abs(lufs - TARGET_LUFS) <= LUFS_TOL)},
     }
     return {
         "voices": sorted({r["voice"] for r in rows if r.get("voice")}),

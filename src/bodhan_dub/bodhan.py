@@ -15,9 +15,10 @@ log = logging.getLogger(__name__)
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
-# Measured per key: transcription allows 15 requests a minute; speech returns HTTP 429 sooner.
+# Measured per key: transcription allows 15 requests a minute; speech about 8 (the 9th and 10th
+# calls in a minute got HTTP 429 on 2026-11-20).
 # Retries count against the limit too, so stay under it rather than retry into it.
-REQUESTS_PER_MINUTE = {"transcribe": 15, "translate": 15, "speak": 10}
+REQUESTS_PER_MINUTE = {"transcribe": 15, "translate": 15, "speak": 8}
 
 # Hosted prices in rupees.
 INR_PER_AUDIO_MINUTE = 0.10

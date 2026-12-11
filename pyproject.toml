@@ -2,7 +2,7 @@
 name = "bodhan-dub"
 version = "0.1.0"
 description = "Dub English videos into Indian languages with Bodhan's Indic models."
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "requests==2.32.3",
     "openai==3.55.1",
